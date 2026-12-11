@@ -265,6 +265,16 @@ class Engine:
         if self.spec.kind in ("race", "scratch"):
             self.start_race()
 
+    def to_menu(self) -> None:
+        """De rodando al menu sin cerrar: la sesion, las vueltas, el plan y la carrera se descartan (si habia que grabar,
+        ya se grabo); las fuentes siguen conectadas y el menu las ve en vivo, como al abrir."""
+        self.race = None
+        self.workout = None
+        self.session.reset()
+        self.laps.reset()
+        self._dist0 = self._trainer_dist()
+        self.phase = "menu"
+
     # ------------------------------------------------------------ carrera (persecucion contra fantasma)
     def start_race(self) -> None:
         """Crea la persecucion elegida y arranca su cuenta atras. El fantasma "mi mejor marca" sale del historial
@@ -555,7 +565,8 @@ class Engine:
 
     def handle_key(self, name: str) -> bool:
         """Tecla procesada por el motor en standalone. True si fue `q` (salir y grabar) o `discard`
-        (salir sin grabar: queda marcado en `discarded` y la salida no exporta FIT ni CSV).
+        (salir sin grabar: queda marcado en `discarded` y la salida no exporta FIT ni CSV). `menu_save` y
+        `menu_discard` vuelven al menu sin cerrar, grabando o no la sesion en curso (devuelven False).
 
         `q`/`x`/`s` afectan a la sesion y por eso el hijo las reenvia. En standalone el
         motor es la dueña; con TUI la dueña sigue siendo `ui.py` (no se duplica aqui).
@@ -565,6 +576,16 @@ class Engine:
         if name == "discard":
             self.discarded = True
             return True
+        if name in ("menu_save", "menu_discard"):
+            # volver al menu sin cerrar la app (Esc en el cliente): grabando lo que se llevaba (FIT y CSV, como `q`) o no
+            if self.phase == "running":
+                if name == "menu_save" and self.session.n:
+                    res = self.export()
+                    print("Sesion grabada al volver al menu:", res.get("fit") or res.get("fit_error", ""))
+                else:
+                    print("Volviste al menu sin grabar: la sesion se descarto.")
+                self.to_menu()
+            return False
         if name == "space":
             self.toggle_pause()
         elif name == "x":
