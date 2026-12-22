@@ -309,6 +309,8 @@ async def cmd_3d(hr_source, tr_source, cfg: Config, views, seconds: int | None =
                           if m["dual"] else
                           f"doble monitor no disponible ({m.get('why', '')}; {m.get('monitors', 0)} "
                           f"pantalla(s), {len(eng.views)} vistas): ventana partida")
+                if "pos" in m:
+                    eng.handle_pos(m["pos"])
                 ui = m.get("ui")
                 if isinstance(ui, dict) and await eng.handle_ui(ui):
                     ui_changed = True
