@@ -21,6 +21,9 @@ class Sample:
     speed_kmh: float | None = None
     dist_m: int | None = None      # distancia acumulada del rodillo
     bloque: str | None = None      # bloque del plan en curso ("Esfuerzo 2/4"); None sin plan
+    lat: float | None = None       # por donde iba en el mapa del cliente (grados y metros); None sin mapa
+    lon: float | None = None
+    alt: float | None = None
 
 
 class Session:
@@ -49,7 +52,7 @@ class Session:
 
     def add(self, hr: int, watts: int | None = None, cadence: float | None = None,
             speed_kmh: float | None = None, dist_m: int | None = None,
-            bloque: str | None = None) -> Sample:
+            bloque: str | None = None, pos: tuple | None = None) -> Sample:
         cfg = self.config
         epoch = int(time.time())
         zone = zone_for_hr(hr, cfg.zones(), cfg.computed_hrmax())
@@ -58,7 +61,8 @@ class Session:
                    iso=time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(epoch)),
                    hr=hr, zone_idx=zone.idx, kcal_per_min=kpm,
                    watts=watts, cadence=cadence, speed_kmh=speed_kmh, dist_m=dist_m,
-                   bloque=bloque)
+                   bloque=bloque,
+                   **(dict(zip(("lat", "lon", "alt"), pos)) if pos is not None else {}))
         self.samples.append(s)
         self._sum_hr += hr
         if hr > self.max_hr:

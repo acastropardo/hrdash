@@ -19,6 +19,7 @@ Contrato (aditivo; un cambio incompatible sube `proto.PROTOCOL`):
     {"hello": {"client": "godot", "views": [...]}}   el motor cuenta la ventana como abierta
     {"key": "q|discard|x|s|space"}, {"views": [...]}, {"zoom": ...}
                                                      (`q` sale y graba; `discard` sale sin grabar nada)
+    {"pos": {"lat", "lon", "alt"}}                   por donde va en el mapa (1 Hz; va al FIT)
     {"ui": {"act": "<id>"}}                          acciones del menu (`Engine.handle_ui`)
 
 El servidor corre en un hilo propio con su bucle de asyncio: el motor (asyncio en el hilo

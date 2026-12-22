@@ -16,6 +16,7 @@ escribe siempre antes que el FIT (CSV primero dentro de `export_session`).
 from __future__ import annotations
 
 import asyncio
+import time
 
 from . import peloton, proto, race, racelog, workouts
 from .config import Config
@@ -33,6 +34,9 @@ async def _default_scanner(timeout: float, fresh: bool = True) -> list:
     from dataclasses import asdict
     from .ble import scan_devices
     return [asdict(f) for f in await scan_devices(timeout, fresh)]
+
+
+POS_MAX_S = 3.0                  # una posicion mas vieja no vale
 
 
 class Engine:
@@ -54,6 +58,8 @@ class Engine:
         # "menu": las fuentes conectan y se ven en vivo, pero no se anota nada hasta `begin()`.
         # Sin menu (`--now`, headless) arranca ya en "running", como siempre.
         self.phase = "menu" if menu else "running"
+        self._pos = None                    # (lat, lon, alt) del ciclista en el mapa del cliente
+        self._pos_t = 0.0
         self._dist0 = 0                     # distancia del rodillo al empezar la sesion
         self._pause_dist = 0                # distancia del rodillo al pausar (para no contar la pausa)
         # Dos modos de fuentes: sensores reales (BLE) y demo (simulador, `--simulate`). El menu puede pasar de uno
@@ -261,6 +267,7 @@ class Engine:
             if src is not None and hasattr(src, "reset_clock"):
                 src.reset_clock()
         self._dist0 = self._trainer_dist()
+        self._pos = None
         self.phase = "running"
         if self.spec.kind in ("race", "scratch"):
             self.start_race()
@@ -547,7 +554,7 @@ class Engine:
             spd = self.race.v * 3.6
             dist = int(self.race.s)
         s = self.session.add(hr, watts=w, cadence=cad, speed_kmh=spd, dist_m=dist,
-                             bloque=self.block_label())
+                             bloque=self.block_label(), pos=self.current_pos())
         return (s, self.laps.add(s))
 
     def snapshot(self, zoom_cmd=(0, 0)) -> dict:
@@ -601,6 +608,22 @@ class Engine:
                 if src is not None and hasattr(src, "request_reconnect"):
                     src.request_reconnect()
         return False
+
+    def handle_pos(self, m) -> None:
+        """Por donde va el ciclista en el mapa del cliente: `{"lat", "lon", "alt"}`, una vez por segundo en las rutas y en la
+        bici libre. Va con cada muestra al FIT, para que Strava y Garmin dibujen el recorrido."""
+        try:
+            lat, lon, alt = float(m["lat"]), float(m["lon"]), float(m.get("alt", 0.0))
+        except (TypeError, ValueError, KeyError, AttributeError):
+            return
+        if abs(lat) <= 90 and abs(lon) <= 180 and -500 <= alt <= 9000:
+            self._pos, self._pos_t = (lat, lon, alt), time.monotonic()
+
+    def current_pos(self) -> tuple | None:
+        """La ultima posicion, si es reciente: un cliente que se fue no deja al ciclista clavado en el mapa."""
+        if self._pos is None or self.race is not None or time.monotonic() - self._pos_t > POS_MAX_S:
+            return None
+        return self._pos
 
     def name(self) -> str:
         name = getattr(self.hr, "name", "HRDash")

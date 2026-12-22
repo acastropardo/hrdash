@@ -21,11 +21,21 @@ MESG_DEVICE_INFO = 23
 # generico. Decision del dueno, 2026-11-22 (plan 12 de hrdash-godot).
 SPORT_TRAINER = ('cycling', 'indoor_cycling')
 SPORT_HR_ONLY = ('training', 'generic')
+# Con recorrido por el mapa del juego: ciclismo virtual, como Zwift. Strava y Garmin dibujan la ruta, y no compite en los
+# segmentos de la calle de verdad.
+SPORT_MAP = ('cycling', 'virtual_activity')
+SEMI = 2 ** 31 / 180.0             # grados -> semicirculos
 
 
 def fit_sport(session: Session) -> tuple:
     """(sport, sub_sport) del FIT de esta sesion."""
-    return SPORT_TRAINER if _has_trainer(session) else SPORT_HR_ONLY
+    if not _has_trainer(session):
+        return SPORT_HR_ONLY
+    return SPORT_MAP if _has_map(session) else SPORT_TRAINER
+
+
+def _has_map(session: Session) -> bool:
+    return any(s.lat is not None for s in session.samples)
 
 
 def _has_trainer(session: Session) -> bool:
@@ -39,8 +49,9 @@ def _stamp(session: Session) -> str:
 def export_csv(session: Session, config: Config, path: Path) -> Path:
     # La columna `bloque` solo aparece si hubo un plan: sin el, el CSV es el de siempre.
     plan = any(s.bloque for s in session.samples)
+    mapa = _has_map(session)            # y las de posicion, solo si el juego dijo por donde se iba
     lines = ["epoch,iso,heart_rate,zone_idx,zone,kcal_per_min,watts,cadence_rpm,speed_kmh,distance_m"
-             + (",bloque" if plan else "")]
+             + (",bloque" if plan else "") + (",latitude,longitude,altitude_m" if mapa else "")]
     for s in session.samples:
         zkey = f"Z{s.zone_idx}"
         lines.append(f"{s.epoch},{s.iso},{s.hr},{s.zone_idx},{zkey},{s.kcal_per_min:.4f},"
@@ -48,7 +59,8 @@ def export_csv(session: Session, config: Config, path: Path) -> Path:
                      f"{'' if s.cadence is None else s.cadence},"
                      f"{'' if s.speed_kmh is None else s.speed_kmh},"
                      f"{'' if s.dist_m is None else s.dist_m}"
-                     + (("," + (s.bloque or "").replace(",", " ")) if plan else ""))
+                     + (("," + (s.bloque or "").replace(",", " ")) if plan else "")
+                     + ((",,," if s.lat is None else f",{s.lat:.6f},{s.lon:.6f},{s.alt:.1f}") if mapa else ""))
     path.write_text("\n".join(lines) + "\n")
     return path
 
@@ -111,6 +123,10 @@ def export_fit(session: Session, config: Config, path: Path, sensor_name: str = 
                 mesg['speed'] = s.speed_kmh / 3.6          # m/s (el encoder aplica scale)
             if s.dist_m is not None:
                 mesg['distance'] = float(s.dist_m)         # metros
+            if s.lat is not None:
+                mesg['position_lat'] = int(round(s.lat * SEMI))
+                mesg['position_long'] = int(round(s.lon * SEMI))
+                mesg['altitude'] = float(s.alt)
         enc.write_mesg(mesg)
 
     time_in_zone = [float(x) for x in session.zone_seconds]
